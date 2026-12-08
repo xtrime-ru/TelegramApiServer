@@ -2,8 +2,11 @@
 
 namespace TelegramApiServer\Controllers;
 
+use Amp\Cancellation;
 use Amp\CancelledException;
+use Amp\Future;
 use Amp\Http\Server\Request;
+use Amp\Http\Server\Response;
 use Amp\Http\Server\Router;
 use danog\MadelineProto\API;
 use danog\MadelineProto\MTProto;
@@ -35,7 +38,7 @@ final class ApiController extends AbstractApiController
             $name = $method->getName();
             $needRequest = array_key_exists('request', $args);
             $this->methods[mb_strtolower($name)] = function (API $API, ...$params) use ($args, $name, $needRequest) {
-                return $this->extension->{$name}($API, ...self::prepareArgs($needRequest, $params, $args));
+                return $this->extension->{$name}($API, ...self::prepareArgs($needRequest, $params, $args, 1));
             };
         }
         $classes = [API::class, \danog\MadelineProto\MTProto::class];
@@ -64,14 +67,19 @@ final class ApiController extends AbstractApiController
         self::$batcher?->stop();
     }
 
-    private static function prepareArgs(bool $needRequest, array $params, array $args): array
+    private static function prepareArgs(bool $needRequest, array $params, array $args, int $skip = 0): array
     {
+        $cancellation = $params['request']->getAttributes()[Cancellation::class] ?? null;
         if (!$needRequest) {
             unset($params['request']);
         }
         $argsPrepared = array_intersect_key($params, $args);
         if (count($argsPrepared) !== count($params)) {
             $argsPrepared = array_values($params);
+        }
+        if ($cancellation !== null && array_key_exists('cancellation', $args)) {
+            $position = array_search('cancellation', array_keys($args), true) - $skip;
+            $argsPrepared[array_key_exists($position, $argsPrepared) ? $position : 'cancellation'] = $cancellation;
         }
 
         return $argsPrepared;
@@ -98,16 +106,24 @@ final class ApiController extends AbstractApiController
             Config::getInstance()->get('api.bulk_concurrency'),
         );
         $client = $request->getClient();
-        return self::$batcher->execute(function () use ($client, $madelineProto, $api, $params): mixed {
+        $cancellation = $request->getAttributes()[Cancellation::class] ?? null;
+        return self::$batcher->execute(function () use ($client, $madelineProto, $api, $params, $cancellation): mixed {
             if ($client->isClosed()) {
                 throw new CancelledException;
             }
-            return $this->callApiCommon($madelineProto, $api, $params);
-        });
+            $result = $this->callApiCommon($madelineProto, $api, $params, $cancellation);
+            if ($result instanceof Future && $cancellation !== null) {
+                $result = $result->await($cancellation);
+            }
+            if ($result instanceof Response && $client->isClosed()) {
+                $result->getBody()->close();
+            }
+            return $result;
+        }, $cancellation);
     }
 
 
-    private function callApiCommon(API $madelineProto, array $api, array $parameters)
+    private function callApiCommon(API $madelineProto, array $api, array $parameters, ?Cancellation $cancellation)
     {
         $pathCount = \count($api);
         if ($pathCount === 1 && \array_key_exists(mb_strtolower($api[0]), $this->methods)) {
@@ -124,6 +140,9 @@ final class ApiController extends AbstractApiController
                     $result = $this->methodsMadeline[mb_strtolower($api[0])]($madelineProto, ...$parameters);
                     break;
                 case 2:
+                    if ($cancellation !== null && !isset($parameters[0])) {
+                        $parameters['cancellation'] = $cancellation;
+                    }
                     $result = $madelineProto->{$api[0]}->{$api[1]}(...$parameters);
                     break;
                 default:

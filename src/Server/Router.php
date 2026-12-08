@@ -2,10 +2,16 @@
 
 namespace TelegramApiServer\Server;
 
+use Amp\Cancellation;
+use Amp\CancelledException;
+use Amp\DeferredCancellation;
+use Amp\TimeoutCancellation;
 use Amp\Http\HttpStatus;
 use Amp\Http\Server\ErrorHandler;
 use Amp\Http\Server\Request;
+use Amp\Http\Server\RequestHandler;
 use Amp\Http\Server\RequestHandler\ClosureRequestHandler;
+use Amp\Http\Server\Response;
 use Amp\Http\Server\SocketHttpServer;
 use TelegramApiServer\Controllers\ApiController;
 use TelegramApiServer\Controllers\EventsController;
@@ -15,6 +21,7 @@ use TelegramApiServer\Logger;
 use TelegramApiServer\MadelineProtoExtensions\ApiExtensions;
 use TelegramApiServer\MadelineProtoExtensions\SystemApiExtensions;
 
+use function Amp\async;
 use function Amp\Http\Server\Middleware\stackMiddleware;
 
 final class Router
@@ -53,7 +60,7 @@ final class Router
             new AccessLoggerMiddleware(Logger::getInstance()),
             new Authorization()
         ];
-        $apiHandler = stackMiddleware(ApiController::getRouterCallback(), ...$middlewares);
+        $apiHandler = stackMiddleware(self::withResponseTimeout(ApiController::getRouterCallback()), ...$middlewares);
         $systemApiHandler = stackMiddleware(SystemController::getRouterCallback(), ...$middlewares);
         $eventsHandler = stackMiddleware(EventsController::getRouterCallback($this->server), ...$middlewares);
         $logHandler = stackMiddleware(LogController::getRouterCallback($this->server), ...$middlewares);
@@ -70,6 +77,36 @@ final class Router
 
         $this->router->addRoute('GET', '/log[/]', $logHandler);
         $this->router->addRoute('GET', '/log/{level:.*?[^/]}[/]', $logHandler);
+    }
+
+    private static function withResponseTimeout(RequestHandler $handler, float $seconds = 10): ClosureRequestHandler
+    {
+        return new ClosureRequestHandler(static function (Request $request) use ($handler, $seconds): Response {
+            $cancellation = new DeferredCancellation;
+            $request->setAttribute(Cancellation::class, $cancellation->getCancellation());
+            $deadline = new TimeoutCancellation($seconds);
+            $pending = async($handler->handleRequest(...), $request);
+            try {
+                $response = $pending->await($deadline);
+                $deadline->throwIfRequested();
+            } catch (CancelledException $error) {
+                if (!$deadline->isRequested()) {
+                    throw $error;
+                }
+                $cancellation->cancel($error);
+                $pending->map(static fn (Response $late) => $late->getBody()->close())->ignore();
+                $response = ErrorResponses::get(HttpStatus::INTERNAL_SERVER_ERROR, 'API response timed out');
+                if (str_starts_with($request->getProtocolVersion(), '1.')) {
+                    $response->setHeader('Connection', 'close');
+                }
+                return $response;
+            }
+            $response->onDispose($cancellation->cancel(...));
+            if ($request->getClient()->isClosed()) {
+                $response->getBody()->close();
+            }
+            return $response;
+        });
     }
 
 }
