@@ -3,6 +3,7 @@
 namespace TelegramApiServer\Controllers;
 
 use Amp\ByteStream\ReadableBuffer;
+use Amp\Cancellation;
 use Amp\Future;
 use Amp\Http\HttpStatus;
 use Amp\Http\Server\FormParser\StreamedField;
@@ -39,7 +40,7 @@ abstract class AbstractApiController
             try {
                 $response = $cb->callApi($request);
                 if ($response instanceof Future) {
-                    $response = $response->await();
+                    $response = $response->await($request->getAttributes()[Cancellation::class] ?? null);
                 }
                 if ($response instanceof Response) {
                     return $response;
@@ -97,6 +98,7 @@ abstract class AbstractApiController
     {
         $query = $request->getUri()->getQuery();
         $contentType = (string) $request->getHeader('Content-Type');
+        $cancellation = $request->getAttributes()[Cancellation::class] ?? null;
 
         \parse_str($query, $params);
 
@@ -113,18 +115,18 @@ abstract class AbstractApiController
                             $params['mimeType'] = $field->getMimeType();
                             break;
                         }
-                        $params[$field->getName()] = new ReadableBuffer($field->buffer());
+                        $params[$field->getName()] = new ReadableBuffer($field->buffer($cancellation));
                     } else {
-                        $params[$field->getName()] = $field->buffer();
+                        $params[$field->getName()] = $field->buffer($cancellation);
                     }
                 }
                 break;
             case $contentType === 'application/json':
-                $body = $request->getBody()->buffer();
+                $body = $request->getBody()->buffer($cancellation);
                 $params += (array)\json_decode($body, true, flags: JSON_THROW_ON_ERROR);
                 break;
             default:
-                \parse_str($request->getBody()->buffer(), $post);
+                \parse_str($request->getBody()->buffer($cancellation), $post);
                 $params += $post;
         }
         if (isset($params['data']) && is_array($params['data'])) {

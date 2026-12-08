@@ -33,12 +33,12 @@ final class Server
             clientFactory: new Amp\Http\Server\Driver\SocketClientFactory(
                 logger: Logger::getInstance(),
             ),
-            httpDriverFactory: new DefaultHttpDriverFactory(
+            httpDriverFactory: new ReadAheadHttpDriverFactory(new DefaultHttpDriverFactory(
                 logger: Logger::getInstance(),
                 streamTimeout: 600,
                 connectionTimeout: 60,
                 bodySizeLimit: 5 * (1024 ** 3), //5Gb
-            )
+            )),
         );
 
         $config = self::getConfig($options);

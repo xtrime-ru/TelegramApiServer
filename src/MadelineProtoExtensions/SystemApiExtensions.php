@@ -2,6 +2,8 @@
 
 namespace TelegramApiServer\MadelineProtoExtensions;
 
+use Amp\Cancellation;
+use Amp\Http\Server\Request;
 use danog\MadelineProto;
 use danog\MadelineProto\API;
 use InvalidArgumentException;
@@ -27,18 +29,19 @@ final class SystemApiExtensions
     /**
      * @return array<string, array>
      */
-    public function healthcheck(): array
+    public function healthcheck(?Request $request = null): array
     {
+        $cancellation = $request?->getAttributes()[Cancellation::class] ?? null;
         $promises = [];
         ['sessions' => $sessions] = $this->getSessionList();
         foreach ($sessions as $sessionKey => $session) {
             $instance = $this->client->instances[$sessionKey];
             if ($instance->getAuthorization() === API::LOGGED_IN) {
-                $promises[$sessionKey] = async(fn() => Client::getWrapper($instance)->getAPI()->methodCallAsyncRead('ping', []));
+                $promises[$sessionKey] = async(fn () => Client::getWrapper($instance)->getAPI()->methodCallAsyncRead('ping', ['cancellation' => $cancellation]));
             }
         }
 
-        return await($promises);
+        return await($promises, $cancellation);
     }
 
     public function addSession(string $session, array $settings = []): array
