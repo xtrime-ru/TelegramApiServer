@@ -5,7 +5,6 @@ namespace TelegramApiServer\Server;
 use Amp\ByteStream\ReadableIterableStream;
 use Amp\ByteStream\ReadableStream;
 use Amp\ByteStream\WritableStream;
-use Amp\Cancellation;
 use Amp\DeferredCancellation;
 use Amp\Http\Server\Driver\Client;
 use Amp\Http\Server\Driver\Http1Driver;
@@ -43,11 +42,15 @@ final class ReadAheadHttpDriverFactory implements HttpDriverFactory
 
         $token = $disconnect->getCancellation();
         $handler = new ClosureRequestHandler(static function (Request $request) use ($requestHandler, $token): Response {
-            $request->setAttribute(Cancellation::class, $token);
-            $token->throwIfRequested();
+            if ($request->getProtocolVersion() !== '2') {
+                $request->setCancellation($token);
+            }
+            $cancellation = $request->getCancellation();
+            $cancellation->throwIfRequested();
             $response = $requestHandler->handleRequest($request);
-            if ($token->isRequested()) {
+            if ($cancellation->isRequested()) {
                 $response->getBody()->close();
+                $cancellation->throwIfRequested();
             }
             return $response;
         });

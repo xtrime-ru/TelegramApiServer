@@ -2,6 +2,7 @@
 
 namespace TelegramApiServer\Server;
 
+use Amp\CancelledException;
 use Amp\Http\Server\Middleware;
 use Amp\Http\Server\Request;
 use Amp\Http\Server\RequestHandler;
@@ -32,6 +33,9 @@ final class AccessLoggerMiddleware implements Middleware
         try {
             $response = $requestHandler->handleRequest($request);
         } catch (\Throwable $exception) {
+            if ($exception instanceof CancelledException && $request->getCancellation()->isRequested()) {
+                throw $exception;
+            }
             $this->logger->warning(
                 \sprintf(
                     'Client exception for "%s %s" HTTP/%s %s',

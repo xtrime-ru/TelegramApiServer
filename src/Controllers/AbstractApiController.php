@@ -3,7 +3,7 @@
 namespace TelegramApiServer\Controllers;
 
 use Amp\ByteStream\ReadableBuffer;
-use Amp\Cancellation;
+use Amp\CancelledException;
 use Amp\Future;
 use Amp\Http\HttpStatus;
 use Amp\Http\Server\FormParser\StreamedField;
@@ -40,7 +40,7 @@ abstract class AbstractApiController
             try {
                 $response = $cb->callApi($request);
                 if ($response instanceof Future) {
-                    $response = $response->await($request->getAttributes()[Cancellation::class] ?? null);
+                    $response = $response->await($request->getCancellation());
                 }
                 if ($response instanceof Response) {
                     return $response;
@@ -63,6 +63,9 @@ abstract class AbstractApiController
                     )."\n"
                 );
             } catch (\Throwable $e) {
+                if ($e instanceof CancelledException && $request->getCancellation()->isRequested()) {
+                    throw $e;
+                }
                 if (!$e instanceof NoticeException) {
                     error($e->getMessage(), Logger::getExceptionAsArray($e));
                 } else {
@@ -98,7 +101,7 @@ abstract class AbstractApiController
     {
         $query = $request->getUri()->getQuery();
         $contentType = (string) $request->getHeader('Content-Type');
-        $cancellation = $request->getAttributes()[Cancellation::class] ?? null;
+        $cancellation = $request->getCancellation();
 
         \parse_str($query, $params);
 

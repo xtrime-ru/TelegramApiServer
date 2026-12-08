@@ -38,7 +38,8 @@
     "danog/madelineproto": "dev-v8-tas",
     "amphp/dns": "2.x-dev",
     "danog/async-orm": "^1.1.1",
-    "amphp/pipeline": "^1"
+    "amphp/pipeline": "^1",
+    "cweagans/composer-patches": "^2.0"
   },
   "require-dev": {
     "amphp/php-cs-fixer-config": "^2.0.1"
@@ -61,10 +62,24 @@
   },
   "config": {
     "allow-plugins": {
-      "symfony/thanks": false
+      "symfony/thanks": false,
+      "cweagans/composer-patches": true
     }
   },
   "scripts": {
+    "post-install-cmd": "@php -r 'require \"vendor/autoload.php\"; exit(method_exists(Amp\\Http\\Server\\Request::class, \"getCancellation\") ? 0 : 1);' || composer reinstall amphp/http-server --no-interaction --no-scripts",
     "cs-fix": "PHP_CS_FIXER_IGNORE_ENV=1 php -d pcre.jit=0 vendor/bin/php-cs-fixer fix -v  --rules='{\"@PSR12\": true, \"declare_strict_types\": false}' ."
+  },
+  "extra": {
+    "patches": {
+      "amphp/http-server": [
+        {
+          "description": "Expose request cancellation through getCancellation()",
+          "url": "patches/http-server-request-cancellation.patch",
+          "sha256": "693ff1956d536e4ea301898da1b3d4c566e07ce17db2cdf32b10c2e3777cfe5b",
+          "depth": 1
+        }
+      ]
+    }
   }
 }

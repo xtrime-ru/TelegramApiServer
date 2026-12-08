@@ -2,7 +2,6 @@
 
 namespace TelegramApiServer\MadelineProtoExtensions;
 
-use Amp\Cancellation;
 use Amp\Http\Server\Request;
 use danog\MadelineProto;
 use danog\MadelineProto\API;
@@ -31,7 +30,7 @@ final class SystemApiExtensions
      */
     public function healthcheck(?Request $request = null): array
     {
-        $cancellation = $request?->getAttributes()[Cancellation::class] ?? null;
+        $cancellation = $request?->getCancellation();
         $promises = [];
         ['sessions' => $sessions] = $this->getSessionList();
         foreach ($sessions as $sessionKey => $session) {

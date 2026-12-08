@@ -50,7 +50,7 @@ final class ApiController extends AbstractApiController
             $this->methods[mb_strtolower($name)] = function (API $API, ...$params) use ($args, $name, $needRequest, $takesCancellation) {
                 $injected = [$API];
                 if ($takesCancellation) {
-                    $injected[] = $params['request']->getAttributes()[Cancellation::class] ?? null;
+                    $injected[] = $params['request']->getCancellation();
                     unset($params['cancellation']);
                 }
                 return $this->extension->{$name}(...$injected, ...self::prepareArgs($needRequest, $params, $args));
@@ -84,7 +84,7 @@ final class ApiController extends AbstractApiController
 
     private static function prepareArgs(bool $needRequest, array $params, array $args): array
     {
-        $cancellation = $params['request']->getAttributes()[Cancellation::class] ?? null;
+        $cancellation = $params['request']->getCancellation();
         if (!$needRequest) {
             unset($params['request']);
         }
@@ -92,7 +92,7 @@ final class ApiController extends AbstractApiController
         if (count($argsPrepared) !== count($params)) {
             $argsPrepared = array_values($params);
         }
-        if ($cancellation !== null && array_key_exists('cancellation', $args)) {
+        if (array_key_exists('cancellation', $args)) {
             $position = array_search('cancellation', array_keys($args), true);
             $argsPrepared[array_key_exists($position, $argsPrepared) ? $position : 'cancellation'] = $cancellation;
         }
@@ -121,13 +121,13 @@ final class ApiController extends AbstractApiController
             Config::getInstance()->get('api.bulk_concurrency'),
         );
         $client = $request->getClient();
-        $cancellation = $request->getAttributes()[Cancellation::class] ?? null;
+        $cancellation = $request->getCancellation();
         return self::$batcher->execute(function () use ($client, $madelineProto, $api, $params, $cancellation): mixed {
             if ($client->isClosed()) {
                 throw new CancelledException;
             }
             $result = $this->callApiCommon($madelineProto, $api, $params, $cancellation);
-            if ($result instanceof Future && $cancellation !== null) {
+            if ($result instanceof Future) {
                 $result = $result->await($cancellation);
             }
             if ($result instanceof Response && $client->isClosed()) {
@@ -138,7 +138,7 @@ final class ApiController extends AbstractApiController
     }
 
 
-    private function callApiCommon(API $madelineProto, array $api, array $parameters, ?Cancellation $cancellation)
+    private function callApiCommon(API $madelineProto, array $api, array $parameters, Cancellation $cancellation)
     {
         $pathCount = \count($api);
         if ($pathCount === 1 && \array_key_exists(mb_strtolower($api[0]), $this->methods)) {
@@ -155,7 +155,7 @@ final class ApiController extends AbstractApiController
                     $result = $this->methodsMadeline[mb_strtolower($api[0])]($madelineProto, ...$parameters);
                     break;
                 case 2:
-                    if ($cancellation !== null && !isset($parameters[0])) {
+                    if (!isset($parameters[0])) {
                         $parameters['cancellation'] = $cancellation;
                     }
                     $result = $madelineProto->{$api[0]}->{$api[1]}(...$parameters);
