@@ -3,7 +3,6 @@
 namespace TelegramApiServer\MadelineProtoExtensions;
 
 use Amp\ByteStream\ReadableStream;
-use Amp\Cancellation;
 use Amp\Http\Server\Request;
 use Amp\Http\Server\Response;
 use AssertionError;
@@ -19,7 +18,7 @@ use function Amp\delay;
 
 final class ApiExtensions
 {
-    public function getHistoryHtml(API $madelineProto, array|int|string|null $peer = null, int|null $offset_id = 0, int|null $offset_date = 0, int|null $add_offset = 0, int|null $limit = 0, int|null $max_id = 0, int|null $min_id = 0, array $hash = [], ?int $floodWaitLimit = null, ?string $queueId = null, ?Cancellation $cancellation = null): array
+    public function getHistoryHtml(API $madelineProto, array|int|string|null $peer = null, int|null $offset_id = 0, int|null $offset_date = 0, int|null $add_offset = 0, int|null $limit = 0, int|null $max_id = 0, int|null $min_id = 0, array $hash = [], ?int $floodWaitLimit = null, ?string $queueId = null): array
     {
         $response = $madelineProto->messages->getHistory(
             peer: $peer,
@@ -31,7 +30,6 @@ final class ApiExtensions
             hash: $hash,
             floodWaitLimit: $floodWaitLimit,
             queueId: $queueId,
-            cancellation: $cancellation,
         );
         if (!empty($response['messages'])) {
             foreach ($response['messages'] as &$message) {
@@ -103,9 +101,9 @@ final class ApiExtensions
     /**
      * Загружает медиафайл из указанного сообщения в поток.
      */
-    public function getMedia(API $madelineProto, Request $request, string|int $peer = '', array|int $id = 0, array $message = [], ?Cancellation $cancellation = null): Response
+    public function getMedia(API $madelineProto, Request $request, string|int $peer = '', array|int $id = 0, array $message = []): Response
     {
-        $message = $message ?: ($this->getMessages($madelineProto, $peer, (array)$id, $cancellation))['messages'][0] ?? null;
+        $message = $message ?: ($this->getMessages($madelineProto, $peer, (array)$id))['messages'][0] ?? null;
         if (!$message || $message['_'] === 'messageEmpty') {
             throw new NoMediaException('Empty message');
         }
@@ -125,20 +123,20 @@ final class ApiExtensions
             } elseif (!empty($webpage['photo'])) {
                 $info = $madelineProto->getDownloadInfo($webpage['photo']);
             } else {
-                return $this->getMediaPreview($madelineProto, $request, $peer, $id, $message, $cancellation);
+                return $this->getMediaPreview($madelineProto, $request, $peer, $id, $message);
             }
         }
 
-        return $madelineProto->downloadToResponse(messageMedia: $info, request: $request, cancellation: $cancellation);
+        return $madelineProto->downloadToResponse(messageMedia: $info, request: $request);
     }
 
     /**
      * Загружает превью медиафайла из указанного сообщения в поток.
      *
      */
-    public function getMediaPreview(API $madelineProto, Request $request, string|int $peer = '', array|int $id = 0, array $message = [], ?Cancellation $cancellation = null): Response
+    public function getMediaPreview(API $madelineProto, Request $request, string|int $peer = '', array|int $id = 0, array $message = []): Response
     {
-        $message = $message ?: ($this->getMessages($madelineProto, $peer, (array)$id, $cancellation))['messages'][0] ?? null;
+        $message = $message ?: ($this->getMessages($madelineProto, $peer, (array)$id))['messages'][0] ?? null;
         if (!$message || $message['_'] === 'messageEmpty') {
             throw new NoMediaException('Empty message');
         }
@@ -204,21 +202,19 @@ final class ApiExtensions
             $info = $infoFull;
         }
 
-        return $madelineProto->downloadToResponse(messageMedia: $info, request: $request, cancellation: $cancellation);
+        return $madelineProto->downloadToResponse(messageMedia: $info, request: $request);
     }
 
-    public function getMessages(API $madelineProto, string|int $peer, array|int $id, ?Cancellation $cancellation = null): array
+    public function getMessages(API $madelineProto, string|int $peer, array|int $id): array
     {
         $peerInfo = $madelineProto->getInfo($peer);
-        $cancellation?->throwIfRequested();
         if (\in_array($peerInfo['type'], ['channel', 'supergroup'])) {
             $response = $madelineProto->channels->getMessages(
                 channel:$peer,
                 id: $id,
-                cancellation: $cancellation,
             );
         } else {
-            $response = $madelineProto->messages->getMessages(id: $id, cancellation: $cancellation);
+            $response = $madelineProto->messages->getMessages(id: $id);
         }
 
         return $response;
@@ -228,7 +224,7 @@ final class ApiExtensions
      * Адаптер для стандартного метода.
      *
      */
-    public function downloadToResponse(API $madelineProto, FileCallbackInterface|Message|array|string $messageMedia, Request $request, ?callable $cb = null, ?int $size = null, ?string $mime = null, ?string $name = null, ?Cancellation $cancellation = null): Response
+    public function downloadToResponse(API $madelineProto, FileCallbackInterface|Message|array|string $messageMedia, Request $request, ?callable $cb = null, ?int $size = null, ?string $mime = null, ?string $name = null): Response
     {
         return $madelineProto->downloadToResponse(
             messageMedia: $messageMedia,
@@ -237,7 +233,6 @@ final class ApiExtensions
             size: $size,
             mime: $mime,
             name: $name,
-            cancellation: $cancellation,
         );
     }
 
@@ -245,7 +240,7 @@ final class ApiExtensions
      * Адаптер для стандартного метода.
      *
      */
-    public function downloadToBrowser(API $madelineProto, FileCallbackInterface|Message|array|string $messageMedia, Request $request, ?callable $cb = null, ?int $size = null, ?string $mime = null, ?string $name = null, ?Cancellation $cancellation = null): Response
+    public function downloadToBrowser(API $madelineProto, FileCallbackInterface|Message|array|string $messageMedia, Request $request, ?callable $cb = null, ?int $size = null, ?string $mime = null, ?string $name = null): Response
     {
         return $this->downloadToResponse(
             madelineProto: $madelineProto,
@@ -255,7 +250,6 @@ final class ApiExtensions
             size: $size,
             mime: $mime,
             name: $name,
-            cancellation: $cancellation,
         );
     }
 

@@ -98,24 +98,17 @@ final class RequestBatcher
             throw new RuntimeException('Request queue is stopped', 503);
         }
         $deferred = new DeferredFuture;
-        $result = $deferred->getFuture()->ignore();
-        $run = static function () use ($request, $cancellation): mixed {
-            $cancellation?->throwIfRequested();
-            return $request();
-        };
-        // The waiting caller owns the request data. A cancelled caller can release it before the queue drains.
-        $queued = \WeakReference::create($run);
         try {
-            $this->input->pushAsync([static function () use ($queued): mixed {
-                $run = $queued->get();
-                return $run === null ? null : $run();
-            }, $deferred])->ignore()->await($cancellation);
+            $this->input->push([static function () use ($request, $cancellation): mixed {
+                $cancellation?->throwIfRequested();
+                return $request();
+            }, $deferred]);
         } catch (DisposedException $error) {
             $this->worker->await(); // Propagate a consumer failure to producers awaiting consumption.
             throw new RuntimeException('Request queue is stopped', 503, $error);
         }
-        awaitFirst([$result, $this->worker], $cancellation);
-        return $result->await();
+        awaitFirst([$deferred->getFuture(), $this->worker], $cancellation);
+        return $deferred->getFuture()->await();
     }
 
     /** Closing the input flushes the last batch; awaiting the consumer drains all accepted work. */

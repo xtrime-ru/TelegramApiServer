@@ -35,7 +35,7 @@ final class Server
             ),
             httpDriverFactory: new DefaultHttpDriverFactory(
                 logger: Logger::getInstance(),
-                streamTimeout: 10,
+                streamTimeout: 600,
                 connectionTimeout: 60,
                 bodySizeLimit: 5 * (1024 ** 3), //5Gb
             )
